@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: ironpulse-training
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: >-
+      python -m alembic upgrade head &&
+      python -m uvicorn app:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: APP_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ironpulse-training-db
+          property: connectionString
+databases:
+  - name: ironpulse-training-db
+    plan: free
+    region: singapore
+    ipAllowList: []
