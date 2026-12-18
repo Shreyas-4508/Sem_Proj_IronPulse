@@ -3,6 +3,7 @@ Shared card components for IronPulse UI.
 """
 
 import streamlit as st
+from html import escape
 
 
 def metric_card(title: str, value: str, subtitle: str = "", icon: str = "📊", color: str = "#FF6B35"):
@@ -52,7 +53,7 @@ def info_banner(message: str, type: str = "info"):
             gap:0.5rem;
         ">
             <span>{icon}</span>
-            <span style="font-size:0.88rem;color:#ddd;">{message}</span>
+            <span style="font-size:0.88rem;color:#ddd;">{escape(str(message))}</span>
         </div>
         """,
         unsafe_allow_html=True,

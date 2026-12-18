@@ -1,6 +1,8 @@
 """Workout planning, active workout logging, and workout history."""
 
 import uuid
+from components.timer import rest_timer
+from models.profile import UserProfile
 
 import streamlit as st
 from sqlalchemy.orm import joinedload
@@ -23,18 +25,46 @@ def render() -> None:
     st.title("Workout Engine")
     st.caption("Plans use your fitness profile and available equipment. Listen to your body and stop if you feel pain.")
 
+    if message := st.session_state.pop("workout_receipt", None):
+        st.success(message)
     active_session_id = st.session_state.get("active_workout_id")
     if active_session_id:
         _render_active_workout(user_id, active_session_id)
         return
 
+    with get_db_session() as db:
+        profile = db.query(UserProfile).filter_by(user_id=user_id).first()
+        pending = db.query(WorkoutSession).filter_by(
+            user_id=user_id, status="in_progress"
+        ).order_by(WorkoutSession.id.desc()).first()
+    if pending:
+        st.info(f"Unfinished session · {pending.workout_name} · {pending.session_date:%d %b}")
+        if st.button("Resume workout", type="primary"):
+            st.session_state.active_workout_id = pending.id
+            st.rerun()
+        return
+    if not profile or not profile.onboarding_complete:
+        st.info("Complete your profile to get a plan for your experience and equipment.")
+        if st.button("Set up profile", type="primary"):
+            st.session_state.current_page = "Profile"
+            st.rerun()
+        return
     st.subheader("Personalized workout")
-    duration_options = [20, 30, 45, 60, 90]
-    duration = st.selectbox("Session length", duration_options, index=2, format_func=lambda minutes: f"{minutes} minutes")
-    if st.button("Generate my workout", type="primary", key="generate_workout"):
+    st.caption("Choose 10 minutes for a quick session with one set per exercise.")
+    duration_options = [10, 20, 30, 45, 60, 90]
+    duration = st.selectbox("Session length", duration_options, index=duration_options.index(profile.preferred_workout_duration_minutes) if profile.preferred_workout_duration_minutes in duration_options else 2, format_func=lambda minutes: f"{minutes} minutes")
+    criteria = (user_id, duration, profile.experience_level, profile.fitness_goal, profile.available_equipment, profile.workout_intensity)
+    if criteria != st.session_state.get("plan_criteria"):
+        st.session_state.pop("generated_workout", None)
+        st.session_state.pop("workout_start_request_key", None)
+        st.session_state.plan_criteria = criteria
+    if st.button("Try another plan" if st.session_state.get("generated_workout") else "Generate my workout",
+                 type="primary", key="generate_workout"):
+        variation = st.session_state.get("variation", 0) + int(bool(st.session_state.get("generated_workout")))
+        st.session_state.variation = variation
         try:
             with get_db_session() as db:
-                plan = generate_workout(db, user_id, duration)
+                plan = generate_workout(db, user_id, duration, variation=variation)
                 exercises = {
                     item.id: item
                     for item in search_exercises(db)
@@ -49,7 +79,7 @@ def render() -> None:
 
     plan = st.session_state.get("generated_workout", [])
     if plan:
-        st.markdown("Review your plan before starting:")
+        st.markdown("Warm up first, then train and cool down. Duration is a planning target.")
         for item in plan:
             name = st.session_state["generated_exercise_names"].get(
                 item["exercise_id"], "Exercise"
@@ -67,7 +97,7 @@ def render() -> None:
                         db,
                         user_id,
                         plan,
-                        workout_name="Personalized Workout",
+                        workout_name=f"{duration} min · {profile.fitness_goal.replace('_', ' ').title()}",
                         request_key=st.session_state.setdefault(
                             "workout_start_request_key", str(uuid.uuid4())
                         ),
@@ -117,6 +147,9 @@ def _render_active_workout(user_id: int, session_id: int) -> None:
                 "exercise_id": item.exercise_id,
                 "name": item.exercise.name,
                 "type": item.exercise.exercise_type,
+                "guide": item.exercise.instructions,
+                "rest": item.exercise.default_rest_seconds,
+                "skipped": any(log.plan_item_id == item.id and log.was_skipped for log in session.exercise_logs),
                 "sets": item.prescribed_sets,
                 "reps": item.prescribed_reps,
                 "duration": item.prescribed_duration_seconds,
@@ -127,20 +160,26 @@ def _render_active_workout(user_id: int, session_id: int) -> None:
         ]
 
     st.subheader(session.workout_name or "Active workout")
-    st.caption("Log each exercise you performed; planned targets are not counted as completed work.")
+    done = sum(item["logged"] and not item["skipped"] for item in plan)
+    skipped_count = sum(item["skipped"] for item in plan)
+    st.progress((done + skipped_count) / max(1, len(plan)),
+                text=f"{done} completed · {skipped_count} skipped · {len(plan) - done - skipped_count} remaining")
+    rest_timer()
     for item in plan:
         with st.container(border=True):
             st.markdown(f"**{item['order'] + 1}. {item['name']}**")
             if item["logged"]:
-                st.success("Performance logged")
+                st.caption("Skipped") if item["skipped"] else st.success("Performance logged")
                 continue
             st.caption(
                 f"Plan: {item['sets'] or 1} sets × {item['reps']} reps"
                 if item["reps"] is not None
                 else f"Plan: {item['duration']} seconds"
             )
+            st.write(item["guide"] or "")
+            st.caption(f"Suggested rest · {item['rest']} seconds")
+            skipped = st.checkbox("Skip this exercise", key=f"skip_{item['id']}")
             with st.form(f"log_exercise_{item['id']}"):
-                skipped = st.checkbox("Skip this exercise", key=f"skip_{item['id']}")
                 if item["type"] == "timed":
                     duration = st.number_input(
                         "Duration (seconds)",
@@ -193,10 +232,10 @@ def _render_active_workout(user_id: int, session_id: int) -> None:
                             item["exercise_id"],
                             plan_item_id=item["id"],
                             request_key=f"plan-item:{item['id']}",
-                            sets_completed=sets,
-                            reps_completed=reps,
-                            duration_seconds=duration,
-                            weight_kg=weight or None,
+                            sets_completed=None if skipped else sets,
+                            reps_completed=None if skipped else reps,
+                            duration_seconds=None if skipped else duration,
+                            weight_kg=None if skipped else weight or None,
                             was_skipped=skipped,
                             notes=notes,
                         )
@@ -204,11 +243,13 @@ def _render_active_workout(user_id: int, session_id: int) -> None:
                 except WorkoutError as exc:
                     st.error(str(exc))
 
+    if not done:
+        st.info("Save at least one exercise without skipping it to finish and earn XP.")
     with st.form("complete_workout_form"):
         duration_minutes = st.number_input(
-            "Total workout time (minutes)", min_value=1, max_value=360, value=30
+            "Actual workout time (minutes)", min_value=1, max_value=360, value=1, key=f"minutes_{session_id}"
         )
-        complete = st.form_submit_button("Finish workout", type="primary")
+        complete = st.form_submit_button("Finish workout", type="primary", disabled=not done)
     if complete:
         try:
             with get_db_session() as db:
@@ -216,18 +257,30 @@ def _render_active_workout(user_id: int, session_id: int) -> None:
                     db, user_id, session_id, int(duration_minutes)
                 )
             st.session_state.pop("active_workout_id", None)
-            st.success(
-                f"Workout saved! +{completed.xp_awarded} XP. "
-                "Estimated calories are shown only when profile weight is available."
+            st.session_state.pop("rest_clock", None)
+            calories = completed.estimated_calories_burned
+            st.session_state.workout_receipt = (
+                f"Workout saved! {done} logged · {duration_minutes} min · +{completed.xp_awarded} XP"
+                + (f" · ~{calories:.1f} kcal" if calories is not None else "")
             )
             st.rerun()
         except WorkoutError as exc:
             st.error(str(exc))
 
 
+    with st.expander("End without XP"):
+        st.caption("Keeps saved logs and marks the session as skipped.")
+        if st.button("End this session"):
+            with get_db_session() as db:
+                db.query(WorkoutSession).filter_by(id=session_id, user_id=user_id, status="in_progress").update({"status": "skipped"})
+            st.session_state.pop("active_workout_id", None)
+            st.session_state.pop("rest_clock", None)
+            st.rerun()
+
+
 def _render_exercise_library() -> None:
     st.subheader("Exercise library")
-    query = st.text_input("Search exercises", key="exercise_search")
+    query = st.text_input("Search exercises", key="exercise_search", max_chars=100)
     category = st.selectbox(
         "Muscle group",
         ["All", "warmup", "chest", "back", "shoulders", "arms", "core", "legs", "glutes", "full_body", "cooldown"],

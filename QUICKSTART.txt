@@ -1,0 +1,60 @@
+IRONPULSE | Windows quick start
+
+1. Right-click the ZIP and choose Extract All. Open the IronPulse folder.
+2. Install 64-bit Python 3.12 if needed. Enable "Add Python to PATH".
+3. Double-click START_IronPulse.bat. Keep its terminal open.
+   First launch downloads dependencies. Later launches reuse .venv.
+   If no tab opens, use the localhost URL printed in the terminal.
+4. Choose Create Account. Use a demo email and a unique username.
+   Complete your profile. Optional food restrictions can be blank.
+5. Open Workouts > 10 minutes > Generate my workout > Start workout.
+   Read the exercise cues. Use 30s, 60s or 90s for a rest countdown.
+   Enter actual performance and click Save exercise log for each exercise.
+   Skip marks an item as skipped only after Save exercise log.
+   Enter your actual total minutes, then click Finish workout.
+   At least one non-skipped log is required. View XP in Progress.
+6. Sign back in and choose Workouts > Resume workout to continue a saved
+   session. Unsaved fields and the countdown are temporary.
+   To close an unfinished session choose End without XP.
+7. Press Ctrl+C in the terminal to stop.
+
+Manual setup in PowerShell, inside the folder containing app.py
+
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py
+
+For tests install requirements.txt first. Run tests with .\.venv\Scripts\python.exe -m pytest -q
+
+SQLite creates ironpulse_dev.db in this folder. This ZIP starts empty.
+Keep the database private and back it up before changing versions.
+No API key, PostgreSQL server or GitHub account is required for local use.
+The workout duration is a planning target. Exercise logging is manual.
+
+Monitoring edition
+------------------
+The original README.md and PROJECT_STATUS.md are historical, unchanged from
+commit 08ef363. Use this file for the current local setup.
+
+Open Nutrition > Generate meal plan. Select Try another menu for a variation.
+Log a meal only after eating it. The plan uses portions in grams and ranks
+combinations by approximate energy, protein and variety. Enter separate food
+names under Profile restrictions. Unknown restrictions stop generation.
+The menu is an illustration, not a prescription or allergen guarantee.
+
+Workouts use 55 movements. The planner filters by equipment and experience,
+prioritizes goal-specific groups, rotates exercises, reserves warm-up and
+cooldown slots, and adjusts sets for intensity. Duration is a planning goal.
+Burned calories are omitted when an exercise has no measured MET value.
+
+app.py starts Streamlit and adds a same-origin session endpoint. The original
+screen layout and routing live in ironpulse_ui.py. Use the same browser and
+host each time. The login cookie lasts up to 365 days. Logout revokes that
+session. Changing a password revokes all sessions. Clear the browser cookies
+or use private mode to avoid retaining access on a shared laptop. Only use
+the hosted login behind HTTPS. The demo uses a process-local rate limiter.
+
+Use a fresh extracted folder. Never copy a real database into Git. Back up
+existing data before upgrades. For existing Alembic-managed databases run
+python -m alembic upgrade head after installing requirements.txt, before
+starting the new version. Fresh local SQLite setup is automatic.

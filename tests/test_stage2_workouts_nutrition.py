@@ -103,7 +103,7 @@ class TestStage2CatalogAndWorkout:
             db.query(Achievement).count(),
         )
         seed_catalog(db)
-        assert first_counts == (15, 10, 8)
+        assert first_counts == (55, 31, 8)
         assert (
             db.query(Exercise).count(),
             db.query(Food).count(),
@@ -428,7 +428,61 @@ def test_migrations_upgrade_without_deleting_existing_user_data(tmp_path):
         assert connection.execute("SELECT display_name FROM user_profiles WHERE user_id=1").fetchone() == ("Persist User",)
         assert connection.execute(
             "SELECT version_num FROM alembic_version"
-        ).fetchone() == ("0004_workout_plan_items",)
+        ).fetchone() == ("0005_browser_sessions",)
         assert connection.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='workout_plan_items'"
         ).fetchone() == ("workout_plan_items",)
+
+
+def test_ten_minute_quick_workout(db):
+    user = _create_user(db, "quickuser")
+    seed_catalog(db)
+    plan = generate_workout(db, user.id, 10)
+    assert len(plan) == 3
+    assert all(item["prescribed_sets"] == 1 for item in plan)
+    assert len({item["exercise_id"] for item in plan}) == 3
+    session = start_workout(db, user.id, plan)
+    assert len(session.plan_items) == 3
+
+
+@pytest.mark.parametrize("duration", [10,20,30,45,60,90])
+def test_workout_rotation_and_equipment(db, duration):
+    user = _create_user(db, "rotate")
+    seed_catalog(db)
+    profile = db.query(UserProfile).filter_by(user_id=user.id).one()
+    for level in ["beginner","intermediate","advanced"]:
+        profile.experience_level = level
+        for goal in ["maintenance","muscle_gain","general_fitness","fat_loss","endurance"]:
+            profile.fitness_goal = goal
+            plan = generate_workout(db, user.id, duration)
+            rows = [db.get(Exercise, item["exercise_id"]) for item in plan]
+            assert rows[0].category == "warmup"
+            assert rows[-1].category == "cooldown"
+            assert len(set(rows)) == len(rows)
+            assert not any(e.equipment_list for e in rows)
+            if level == "beginner":
+                assert all(e.difficulty == level for e in rows)
+            assert plan != generate_workout(db, user.id, duration, variation=1)
+
+
+@pytest.mark.parametrize("diet", ["vegetarian","vegan","omnivore","none","paleo","keto"])
+def test_planner_filters_and_portions(db, diet):
+    from services.meal_service import generate_meals
+    user = _create_user(db, "mealuser")
+    seed_catalog(db)
+    profile = db.query(UserProfile).filter_by(user_id=user.id).one()
+    profile.dietary_preference = diet
+    profile.food_allergies = "Gluten,Nuts,Dairy,Soy,Eggs"
+    profile.food_restrictions = "banana"
+    menu = generate_meals(search_foods(db),profile,get_nutrition_targets(db,user.id))
+    assert list(menu) == ["breakfast","lunch","snack","dinner"]
+    for parts, nutrients in menu.values():
+        assert nutrients[0] == pytest.approx(sum(f.calories*g/100 for f,g in parts))
+        for f,g in parts:
+            assert g > 0 and f.is_gluten_free and not f.contains_dairy and not f.contains_nuts
+            assert not any(term in f.name.lower() for term in ("tofu","egg","banana"))
+            if diet == "vegan":
+                assert f.is_vegan
+    profile.food_restrictions = "unknown ingredient"
+    with pytest.raises(NutritionError):
+        generate_meals(search_foods(db),profile,get_nutrition_targets(db,user.id))

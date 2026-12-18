@@ -36,16 +36,15 @@ def render():
         st.markdown("#### ℹ️ About IronPulse")
         st.markdown(
             """
-            **IronPulse** is an AI-powered home fitness platform designed to help you:
+            **IronPulse** is a personalized home fitness platform designed to help you:
             - Build personalized workout routines
             - Track your nutrition and calories
             - Monitor your fitness progress
-            - Connect with a fitness community
             - Stay motivated with achievements and streaks
 
             ---
-            **Version:** 1.0.0 · Stage 1  
-            **Stack:** Python · Streamlit · SQLAlchemy · PostgreSQL  
+            **Version:** 1.0.0 · Training edition
+            **Stack:** Python · Streamlit · SQLAlchemy · SQLite or PostgreSQL
             **Support:** Review `README.md` for setup and troubleshooting.
             """
         )

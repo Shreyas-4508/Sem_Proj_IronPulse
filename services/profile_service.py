@@ -22,7 +22,7 @@ VALID_EXPERIENCE_LEVELS = {"beginner", "intermediate", "advanced"}
 VALID_INTENSITIES = {"low", "moderate", "high"}
 VALID_DIETARY_PREFERENCES = {"omnivore", "vegetarian", "vegan", "keto", "paleo", "none"}
 VALID_UNITS = {"metric", "imperial"}
-VALID_DURATIONS = {20, 30, 45, 60, 90}
+VALID_DURATIONS = {10, 20, 30, 45, 60, 90}
 
 
 class ProfileError(Exception):

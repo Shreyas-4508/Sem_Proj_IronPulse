@@ -34,7 +34,7 @@ class Settings:
 
     # --- App Settings ---
     APP_ENV: str = os.getenv("APP_ENV", "development")
-    DEBUG: bool = os.getenv("DEBUG", "True").lower() == "true"
+    DEBUG: bool = os.getenv("DEBUG", "False").lower() == "true"
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
     APP_NAME: str = "IronPulse"
     APP_VERSION: str = "1.0.0"
