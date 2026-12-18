@@ -58,11 +58,12 @@ async def exchange(request):
     with get_db_session() as db:
         query = db.query(BrowserSession).filter_by(digest=digest(ticket), pending=True).filter(
             BrowserSession.expires > int(time.time()))
-        grant = query.first()
-        if not grant or query.delete(synchronize_session=False) != 1:
+        if query.update({BrowserSession.pending: False, BrowserSession.expires: int(time.time()) + LIFETIME}, synchronize_session=False) != 1:
             return Response(status_code=403)
-        revoke(db, request.cookies.get(COOKIE))
-        token = issue(db, grant.user_id, pending=False)
+        old_token = request.cookies.get(COOKIE)
+        if old_token != ticket:
+            revoke(db, old_token)
+        token = ticket
     response.set_cookie(COOKIE, token, max_age=LIFETIME, path="/", httponly=True,
                         secure=secure, samesite="lax")
     return response
