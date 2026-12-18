@@ -4,6 +4,11 @@ All password hashing and verification happens here.
 Never store plain-text passwords.
 """
 
+from collections import OrderedDict
+from threading import Lock
+from time import monotonic
+from hashlib import sha256
+
 import logging
 import re
 from datetime import datetime, timezone
@@ -36,6 +41,8 @@ def _hash_password(plain: str) -> str:
     if not plain:
         raise AuthError("Password cannot be empty.")
     encoded = plain.encode("utf-8")
+    if len(encoded) > 72:
+        raise AuthError("Password exceeds 72 UTF-8 bytes. Please shorten it.")
     hashed = bcrypt.hashpw(encoded, bcrypt.gensalt(rounds=settings.BCRYPT_ROUNDS))
     return hashed.decode("utf-8")
 
@@ -58,7 +65,7 @@ def _validate_registration_input(
     email = email.strip()
     username = username.strip()
 
-    if not email or not EMAIL_PATTERN.match(email):
+    if not email or len(email) > 255 or not EMAIL_PATTERN.match(email):
         raise AuthError("Please enter a valid email address.")
 
     if not username or not USERNAME_PATTERN.match(username):
@@ -197,7 +204,9 @@ def change_password(
     if current_password == new_password:
         raise AuthError("New password must differ from the current password.")
 
+    from models.user import BrowserSession
     user.password_hash = _hash_password(new_password)
+    db.query(BrowserSession).filter_by(user_id=user.id).delete()
     db.flush()
     logger.info("Password changed for user id=%s", user_id)
 
@@ -214,3 +223,21 @@ def deactivate_user(db: Session, user_id: int) -> None:
         user.is_active = False
         db.flush()
         logger.info("Deactivated user id=%s", user_id)
+
+
+# Process-local limiter for the single-server demo. Do not retain account names.
+_attempts = OrderedDict()
+_lock = Lock()
+
+
+def throttle(client, action, identifier):
+    now = monotonic()
+    key = sha256(f"{client}:{action}:{identifier.strip().lower()}".encode()).digest()
+    with _lock:
+        recent = [t for t in _attempts.get(key, []) if now - t < 60]
+        if len(recent) >= 8:
+            raise AuthError("Too many attempts. Please wait a minute before trying again.")
+        _attempts[key] = recent + [now]
+        _attempts.move_to_end(key)
+        if len(_attempts) > 4096:
+            _attempts.popitem(last=False)

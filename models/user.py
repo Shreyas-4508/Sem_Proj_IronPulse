@@ -45,3 +45,12 @@ class User(Base, TimestampMixin):
 
     def __repr__(self) -> str:
         return f"<User id={self.id} username={self.username!r}>"
+
+
+class BrowserSession(Base):
+    """Only the SHA-256 digest of each random credential is stored."""
+    __tablename__ = "browser_sessions"
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(index=True)
+    expires: Mapped[int]
+    pending: Mapped[bool]

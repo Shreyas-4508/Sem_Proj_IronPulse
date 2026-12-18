@@ -3,6 +3,7 @@
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+from html import escape
 from components.cards import metric_card, section_header, info_banner
 from services.profile_service import get_profile
 from database.connection import get_db_session
@@ -40,7 +41,7 @@ def render():
             margin-bottom: 1.5rem;
         ">
             <h1 style="margin:0;font-size:1.8rem;color:#fff;">
-                Welcome back, <span style="color:#FF6B35;">{display_name}</span> 👋
+                Welcome back, <span style="color:#FF6B35;">{escape(display_name)}</span> 👋
             </h1>
             <p style="margin:0.4rem 0 0;color:#888;font-size:0.9rem;">
                 Your IronPulse fitness journey starts here.

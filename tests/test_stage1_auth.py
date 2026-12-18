@@ -183,7 +183,7 @@ class TestPasswordChange:
         change_password(db, user.id, "SecurePass1!", "NewSecure99!", "NewSecure99!")
         db.commit()
         # Old password should no longer work
-        assert _verify_password("NewSecure99!", db.query(User).get(user.id).password_hash)
+        assert _verify_password("NewSecure99!", db.get(User, user.id).password_hash)
 
     def test_wrong_current_password_raises(self, db):
         user = _register(db)
@@ -368,3 +368,32 @@ class TestUserIsolation:
         # Cannot login user_a with user_b's password
         with pytest.raises(AuthError):
             login_user(db, "user_a", "PassB1234!")
+
+
+def test_browser_sessions(db):
+    from services.sessions import issue, resolve, revoke, digest
+    from models.user import BrowserSession
+    user = _register(db)
+    assert resolve(db, issue(db, user.id)) is None
+    token = issue(db, user.id, False)
+    assert resolve(db,token).id == user.id
+    assert db.get(BrowserSession,token) is None
+    revoke(db,token)
+    assert resolve(db,token) is None
+    old = issue(db,user.id,False)
+    db.get(BrowserSession,digest(old)).expires = 1
+    db.flush()
+    assert resolve(db,old) is None
+    tokens = [issue(db,user.id,False) for _ in range(2)]
+    change_password(db,user.id,"SecurePass1!","BrandNewPass2!","BrandNewPass2!")
+    assert all(resolve(db,t) is None for t in tokens)
+
+
+def test_limit_attempts_and_password_bytes():
+    from services.auth_service import throttle
+    for i in range(8):
+        throttle("localhost","login","rate_test")
+    with pytest.raises(AuthError):
+        throttle("localhost","login","RATE_TEST")
+    with pytest.raises(AuthError):
+        _hash_password("é"*37)

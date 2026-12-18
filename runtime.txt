@@ -1,0 +1,7 @@
+streamlit==1.57.0
+sqlalchemy==2.0.41
+bcrypt==4.3.0
+python-dotenv==1.1.0
+plotly==6.1.2
+pandas==2.3.3
+tzdata>=2025.1

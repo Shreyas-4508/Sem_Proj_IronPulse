@@ -50,8 +50,43 @@ def render() -> None:
     if targets:
         st.caption(targets["disclaimer"])
 
+    if targets:
+        from services.meal_service import generate_meals
+        from models.profile import UserProfile
+        with get_db_session() as db:
+            profile = db.query(UserProfile).filter_by(user_id=user_id).first()
+        st.subheader("Daily meal planner")
+        st.caption("Sample portions use your goal and diet. Check ingredients and allergens yourself. Estimates exclude unlisted additions.")
+        if st.button("Generate meal plan" if "menu" not in st.session_state else "Try another menu",
+                     type="primary", key="build_menu"):
+            st.session_state.menu = st.session_state.get("menu", -1) + 1
+        if "menu" in st.session_state:
+            try:
+                menu = generate_meals(foods, profile, targets, st.session_state.menu)
+            except NutritionError as error:
+                st.warning(str(error))
+            else:
+                totals = [sum(values[i] for _, values in menu.values()) for i in range(4)]
+                st.write(f"**Planned** · {totals[0]:.0f} kcal · {totals[1]:.0f} g protein · {totals[2]:.0f} g carbs · {totals[3]:.0f} g fat")
+                for index, (slot, (portions, nutrients)) in enumerate(menu.items()):
+                    with st.container(border=True):
+                        st.markdown(f"**{slot.title()}** · {nutrients[0]:.0f} kcal · {nutrients[1]:.0f} g protein")
+                        st.write(" · ".join(f"{food.name} ({grams} g)" for food, grams in portions))
+                        prefix = f"menu:{summary_date}:{slot}:"
+                        logged = any((entry.request_key or "").startswith(prefix) for entry in summary["entries"])
+                        if st.button("Logged today" if logged else f"Log {slot}",
+                                     key=f"log_menu_{slot}", disabled=logged):
+                            try:
+                                with get_db_session() as db:
+                                    for number, (food, grams) in enumerate(portions):
+                                        log_food(db, user_id, food.id, grams / food.serving_size,
+                                                 meal_type=slot, request_key=prefix+str(number))
+                                st.rerun()
+                            except NutritionError as error:
+                                st.warning(str(error))
+
     st.subheader("Log food")
-    search = st.text_input("Find a food", key="food_search")
+    search = st.text_input("Find a food", key="food_search", max_chars=100)
     with get_db_session() as db:
         matching_foods = search_foods(db, search)
     if not matching_foods:

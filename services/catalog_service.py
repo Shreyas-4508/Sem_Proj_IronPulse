@@ -12,6 +12,8 @@ class CatalogError(ValueError):
     """Raised for invalid exercise or food search filters."""
 
 
+from services.training_catalog import extra_exercises
+from services.meal_service import FOOD_ROWS
 EXERCISES = (
     {
         "name": "Bodyweight Squat",
@@ -243,6 +245,8 @@ EXERCISES = (
     },
 )
 
+EXERCISES += tuple(extra_exercises())
+
 FOODS = (
     ("Chicken breast, cooked", "g", 165, 31.0, 0.0, 3.6, "proteins", False, False, False, False, False),
     ("Lentils, cooked", "g", 116, 9.0, 20.0, 0.4, "proteins", True, True, True, False, False),
@@ -255,6 +259,9 @@ FOODS = (
     ("Almonds", "g", 579, 21.2, 21.6, 49.9, "fats", True, True, True, False, True),
     ("Egg, whole", "g", 143, 12.6, 0.7, 9.5, "proteins", True, False, True, False, False),
 )
+
+FOODS += FOOD_ROWS
+FOODS += (("Chicken breast, plain unseasoned roast", "g", 165, 31.0, 0.0, 3.6, "proteins", False, False, True, False, False),)
 
 ACHIEVEMENTS = (
     ("first_workout", "First Steps", "Complete your first workout.", "🏁", 25, "fitness"),
@@ -334,6 +341,8 @@ def search_exercises(
         )
     if category:
         statement = statement.filter(Exercise.category == category)
+    if query.strip():
+        return statement.order_by(Exercise.name.ilike(term).desc(), Exercise.name).all()
     return statement.order_by(Exercise.category, Exercise.name).all()
 
 

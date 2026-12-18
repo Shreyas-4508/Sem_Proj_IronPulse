@@ -3,6 +3,7 @@ Navigation component — renders the sidebar with IronPulse branding and menu.
 """
 
 import streamlit as st
+from html import escape
 
 
 def render_sidebar(current_page: str = "Dashboard") -> str:
@@ -48,7 +49,7 @@ def render_sidebar(current_page: str = "Dashboard") -> str:
             ">
                 <p style="margin:0;font-size:0.75rem;color:#888;">Logged in as</p>
                 <p style="margin:0;font-size:0.9rem;font-weight:600;color:#FF6B35;">@{username}</p>
-                <p style="margin:0;font-size:0.8rem;color:#ccc;">{display_name}</p>
+                <p style="margin:0;font-size:0.8rem;color:#ccc;">{escape(display_name)}</p>
             </div>
             """,
             unsafe_allow_html=True,
@@ -88,7 +89,7 @@ def render_sidebar(current_page: str = "Dashboard") -> str:
                 margin-top:1rem;
                 font-size:0.65rem;
                 color:#555;
-            ">IronPulse v1.0 · Stage 1</div>
+            ">IronPulse · Home fitness</div>
             """,
             unsafe_allow_html=True,
         )

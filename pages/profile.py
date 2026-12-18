@@ -110,6 +110,12 @@ def _render_onboarding_wizard(user_id: int, profile):
         unsafe_allow_html=True,
     )
 
+    preferred_unit = st.selectbox(
+        "Measurement Unit *",
+        options=["metric", "imperial"],
+        format_func=lambda x: "Metric (kg / cm)" if x == "metric" else "Imperial (lbs / ft)",
+        index=0 if (not profile or profile.preferred_unit == "metric") else 1,
+    )
     with st.form("onboarding_form"):
         section_header("👤 Personal Information")
         col1, col2 = st.columns(2)
@@ -129,12 +135,6 @@ def _render_onboarding_wizard(user_id: int, profile):
             )
 
         with col2:
-            preferred_unit = st.selectbox(
-                "Measurement Unit *",
-                options=["metric", "imperial"],
-                format_func=lambda x: "Metric (kg / cm)" if x == "metric" else "Imperial (lbs / ft)",
-                index=0 if (not profile or profile.preferred_unit == "metric") else 1,
-            )
             timezone = st.selectbox(
                 "Timezone *",
                 options=TIMEZONE_OPTIONS,
@@ -196,10 +196,10 @@ def _render_onboarding_wizard(user_id: int, profile):
         with col6:
             workout_duration = st.selectbox(
                 "Preferred Workout Duration *",
-                options=[20, 30, 45, 60, 90],
+                options=[10, 20, 30, 45, 60, 90],
                 format_func=lambda x: f"{x} minutes",
                 index=_safe_index(
-                    [20, 30, 45, 60, 90],
+                    [10, 20, 30, 45, 60, 90],
                     profile.preferred_workout_duration_minutes if profile else 30,
                 ),
             )
@@ -237,8 +237,8 @@ def _render_onboarding_wizard(user_id: int, profile):
 
         food_restrictions = st.text_area(
             "Additional Dietary Restrictions",
-            value=profile.food_restrictions if profile else "",
-            placeholder="e.g. No pork, low-sodium diet, etc.",
+            value=(profile.food_restrictions or "") if profile else "",
+            placeholder="Comma-separated foods, e.g. banana, rice, tofu",
             height=80,
         )
 
@@ -270,7 +270,7 @@ def _render_onboarding_wizard(user_id: int, profile):
                     available_equipment=selected_equipment,
                     dietary_preference=dietary_preference,
                     food_allergies=selected_allergies,
-                    food_restrictions=food_restrictions.strip(),
+                    food_restrictions=(food_restrictions or "").strip(),
                     timezone=timezone,
                     preferred_unit=preferred_unit,
                 )
@@ -366,9 +366,9 @@ def _render_profile_editor(user_id: int, profile):
             with col2:
                 workout_duration = st.selectbox(
                     "Preferred Duration",
-                    options=[20, 30, 45, 60, 90],
+                    options=[10, 20, 30, 45, 60, 90],
                     format_func=lambda x: f"{x} minutes",
-                    index=_safe_index([20, 30, 45, 60, 90], profile.preferred_workout_duration_minutes),
+                    index=_safe_index([10, 20, 30, 45, 60, 90], profile.preferred_workout_duration_minutes),
                 )
                 workout_intensity = st.selectbox(
                     "Workout Intensity",
@@ -412,7 +412,7 @@ def _render_profile_editor(user_id: int, profile):
                 )
 
             food_restrictions = st.text_area(
-                "Additional Restrictions",
+                "Additional Restrictions (comma-separated foods)",
                 value=profile.food_restrictions or "",
                 height=100,
             )
@@ -422,7 +422,7 @@ def _render_profile_editor(user_id: int, profile):
                     user_id,
                     dietary_preference=dietary_preference,
                     food_allergies=",".join(selected_allergies),
-                    food_restrictions=food_restrictions.strip(),
+                    food_restrictions=(food_restrictions or "").strip(),
                 )
 
     # ─── Account ─────────────────────────────────────────────────────────────

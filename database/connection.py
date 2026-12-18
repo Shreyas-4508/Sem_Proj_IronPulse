@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 # Build engine with appropriate settings
 _engine_kwargs = {
     "echo": settings.DEBUG and settings.is_development,
+    "hide_parameters": True,
     "pool_pre_ping": True,  # Verify connections before use
 }
 

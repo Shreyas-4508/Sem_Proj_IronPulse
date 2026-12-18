@@ -1,7 +1,7 @@
 """Exercise discovery, personalized plan generation, and workout logging."""
 
 from datetime import datetime, timezone
-from math import ceil, isfinite
+from math import isfinite
 import re
 
 from sqlalchemy.exc import IntegrityError
@@ -42,7 +42,7 @@ def _validate_request_key(request_key: str | None) -> str | None:
 
 
 def generate_workout(
-    db: Session, user_id: int, duration_minutes: int | None = None
+    db: Session, user_id: int, duration_minutes: int | None = None, *, variation: int = 0
 ) -> list[dict[str, int | None]]:
     """Build a reproducible plan from the user's profile, equipment, level, and goal."""
     user = _require_owner(db, user_id)
@@ -56,9 +56,9 @@ def generate_workout(
         else duration_minutes
     )
     if not isinstance(duration, int) or isinstance(duration, bool) or duration not in {
-        20, 30, 45, 60, 90
+        10, 20, 30, 45, 60, 90
     }:
-        raise WorkoutError("Workout duration must be 20, 30, 45, 60, or 90 minutes.")
+        raise WorkoutError("Workout duration must be 10, 20, 30, 45, 60, or 90 minutes.")
 
     level = profile.experience_level
     if level not in {"beginner", "intermediate", "advanced"}:
@@ -86,30 +86,39 @@ def generate_workout(
         "general_fitness": ["legs", "chest", "back", "glutes", "core"],
     }
     categories = goal_categories.get(profile.fitness_goal, goal_categories["general_fitness"])
-    target_count = max(3, min(8, ceil(duration / 7)))
-    selected: list[Exercise] = []
-    used_ids: set[int] = set()
-    for category in categories:
-        match = next(
-            (item for item in available if item.category == category and item.id not in used_ids),
-            None,
-        )
-        if match:
-            selected.append(match)
-            used_ids.add(match.id)
-        if len(selected) >= target_count:
-            break
+    # Reserve warm-up and recovery slots, rotate within eligible categories.
+    count = {10: 3, 20: 5, 30: 7, 45: 9, 60: 11, 90: 15}[duration]
+    groups = {}
     for exercise in available:
-        if len(selected) >= target_count:
+        groups.setdefault(exercise.category, []).append(exercise)
+    rank = {"beginner": 0, "intermediate": 1, "advanced": 2}
+    for pool in groups.values():
+        pool.sort(key=lambda ex: -rank[ex.difficulty])
+        offset = variation % len(pool)
+        pool[:] = pool[offset:] + pool[:offset]
+    warm = groups.pop("warmup", [])[:1]
+    cool = groups.pop("cooldown", [])[:1]
+    order = list(dict.fromkeys(categories + ["full_body", "shoulders", "arms"] + list(groups)))
+    if duration == 10:
+        order = (["full_body"] if profile.fitness_goal != "muscle_gain" else ["chest"]) + order
+    selected = list(warm)
+    while len(selected) < count - len(cool):
+        before = len(selected)
+        for group in order:
+            if groups.get(group):
+                selected.append(groups[group].pop(0))
+            if len(selected) >= count - len(cool):
+                break
+        if before == len(selected):
             break
-        if exercise.id not in used_ids:
-            selected.append(exercise)
-            used_ids.add(exercise.id)
+    selected.extend(cool)
+    intensity = {"low": -1, "high": 1}.get(profile.workout_intensity, 0)
+    sets = max(1, min(4, (2 if duration <= 30 else 3) + intensity))
 
     return [
         {
             "exercise_id": item.id,
-            "prescribed_sets": item.default_sets,
+            "prescribed_sets": 1 if duration == 10 or item.exercise_type == "timed" else sets,
             "prescribed_reps": item.default_reps,
             "prescribed_duration_seconds": item.default_duration_seconds,
             "exercise_order": order,
@@ -473,7 +482,7 @@ def complete_workout(
             .all()
         )
         met_values = [value for (value,) in met_values if value is not None]
-        if met_values:
+        if met_values and len(met_values) == sum(not log.was_skipped for log in session.exercise_logs):
             average_met = sum(met_values) / len(met_values)
             calories = round(average_met * 3.5 * weight / 200 * duration_minutes, 1)
 
