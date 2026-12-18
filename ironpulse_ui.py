@@ -388,11 +388,31 @@ def _render_app():
 
 
 def _logout():
+    if st.session_state.get("_demo_user_id"):
+        st.session_state.clear()
+        st.session_state["_demo_logged_out"] = True
+        st.rerun()
     with get_db_session() as db:
         revoke(db, st.context.cookies.get(COOKIE))
     st.session_state.clear()
     st.session_state["_ticket"] = "logout"
     st.rerun()
+
+
+def _open_demo(db):
+    """Create an isolated synthetic account for this browser session."""
+    import secrets
+    from services.profile_service import complete_onboarding
+    suffix = secrets.token_hex(12)
+    password = secrets.token_urlsafe(32)
+    user = register_user(db, f"demo_{suffix}@example.invalid", f"demo_{suffix}", password, password)
+    complete_onboarding(db=db, user_id=user.id, display_name="Demo User", age=25,
+        height_cm=170.0, weight_kg=70.0, fitness_goal="general_fitness",
+        experience_level="beginner", preferred_workout_duration_minutes=30,
+        workout_intensity="moderate", available_equipment=["No equipment (bodyweight only)"],
+        dietary_preference="none", food_allergies=[], food_restrictions="",
+        timezone="Asia/Kolkata", preferred_unit="metric")
+    return user
 
 
 def main():
@@ -408,9 +428,19 @@ def main():
         return
     with get_db_session() as db:
         user = resolve(db, st.context.cookies.get(COOKIE))
+        if not user and not st.session_state.get("_demo_logged_out"):
+            from models.user import User
+            demo_id = st.session_state.get("_demo_user_id")
+            user = db.query(User).filter_by(id=demo_id, is_active=True).first() if demo_id else None
+            if not user:
+                user = _open_demo(db)
+            st.session_state["_demo_user_id"] = user.id
         if user:
             if st.session_state.get("user_id") != user.id:
+                demo_id = st.session_state.get("_demo_user_id")
                 st.session_state.clear()
+                if demo_id == user.id:
+                    st.session_state["_demo_user_id"] = demo_id
                 st.session_state.update(user_id=user.id, username=user.username,
                     display_name=(user.profile.display_name if user.profile else None) or user.username,
                     current_page="Dashboard" if user.profile and user.profile.onboarding_complete else "Profile")
@@ -418,6 +448,8 @@ def main():
             st.session_state.clear()
             st.rerun()
     if user:
+        if st.session_state.get("_demo_user_id"):
+            st.caption("Demo mode — sample account; do not enter private information.")
         _render_app()
     else:
         _render_auth_page()
